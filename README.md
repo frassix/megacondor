@@ -19,9 +19,15 @@ Just the steps, with example cards: [HOWTO.md](HOWTO.md).
 |----------|--------------------------------------------|-----------------------------------------------|-----------------------------|
 | `flat`   | flat (or `logflat`)                        | `emin`..`emax`                                | response, effective area    |
 | `flux`   | realistic, from `fluxes/*.dat`             | `emin`..`emax` (empty = whole file)           | background, real rates      |
-| `cutoff` | flat (or `logflat`)                        | the range covered by `fluxes/*.dat` (`emin`/`emax` can narrow it) | background, flat in energy |
+| `cutoff` | flat (or `logflat`)                        | where the particles of `fluxes/*.dat` are (`emin`/`emax` can narrow it) | background, flat in energy |
 
-`./megacondor info` shows the energy range and flux of every particle (`--theta 0 90` for a window).
+`./megacondor info` shows the energy range and flux of every particle (`--theta "0 90"` for a window).
+
+**The cutoff range.** The charged-particle files (electron, positron, muons, proton, he4) have a non-zero but
+tiny flux over the whole grid, 11 keV to 897 GeV. So `cutoff` uses the energies that hold all the particles
+except the fraction `flux_tail` (default 0.001 = 0.1%) at the low end and at the high end, computed with the
+real spectrum in your theta/phi window. For theta 0..60 this gives e.g. electrons 12 keV-3.2 GeV,
+muons 28 MeV-120 GeV, protons 4 MeV-455 GeV. `flux_tail = 0` uses the whole grid.
 
 ## The card
 
@@ -42,6 +48,7 @@ One `[simulation]` section. Templates with comments are in `templates/`.
 | `bin_width`         | linear bins of this width in keV, one job per bin (replaces `jobs`)    |                 |
 | `output_root`       | where the run directory goes                                           | site.ini        |
 | `log_dir`           | put the run's condor log in `<log_dir>/<name>.condor.log` (relative = inside the repo) | in the run dir |
+| `flux_tail`         | cutoff: fraction of the particles left out at each end of the range    | `0.001`         |
 | `mc_info`           | `init-only` (initial particle + interactions summary) or `all` (full MC truth, much bigger files) | `init-only` |
 | `first_interaction` | photons only: `any`, `photo`, `compton`, `pair`                        | `any`           |
 | `combine`           | `yes`: all particles in one simulation, at their real relative rates   | flux: `yes`, else `no` |

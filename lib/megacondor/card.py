@@ -77,8 +77,10 @@ class Site(object):
 CARD_KEYS = {
     "name", "mode", "particles", "triggers", "jobs", "emin", "emax", "theta", "phi",
     "first_interaction", "spectrum", "combine", "geometry", "seed", "output_root", "binning",
-    "bin_width", "log_dir", "mc_info",
+    "bin_width", "log_dir", "mc_info", "flux_tail",
 }
+
+FLUX_TAIL = 0.001   # cutoff mode: fraction of the particles left out at each end of the range
 
 
 class Card(object):
@@ -135,6 +137,12 @@ class Card(object):
             raise CardError("emin must be > 0 keV")
         if self.emin is not None and self.emax is not None and self.emax <= self.emin:
             raise CardError("emax must be larger than emin")
+        self.flux_tail = _number(get("flux_tail", str(FLUX_TAIL)), "flux_tail")
+        if not 0 <= self.flux_tail < 0.5:
+            raise CardError("flux_tail must be between 0 and 0.5 (fraction of the particles "
+                            "left out at each end of the energy range)")
+        if get("flux_tail") and self.mode != "cutoff":
+            raise CardError("flux_tail only applies to mode = cutoff")
         if self.mode == "flux" and get("spectrum"):
             self.notes.append("spectrum is ignored in flux mode (the shape comes from the flux files)")
 
