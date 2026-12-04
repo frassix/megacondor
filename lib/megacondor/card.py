@@ -41,6 +41,10 @@ def _read_ini(path):
     parser = configparser.ConfigParser(inline_comment_prefixes=("#", ";"))
     try:
         parser.read(path)
+    except (configparser.DuplicateSectionError, configparser.DuplicateOptionError) as e:
+        raise CardError("%s: %s\nThe card must have one [simulation] section with each key once: "
+                        "if you pasted a card below the template, delete the template part."
+                        % (path, e))
     except configparser.Error as e:
         raise CardError("%s: %s" % (path, e))
     return parser
