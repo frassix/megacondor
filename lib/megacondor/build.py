@@ -23,7 +23,7 @@ import tempfile
 import time
 
 from .card import PARTICLES, REPO, CardError
-from .fluxtable import FluxTable, integrate_spectrum, spectrum_support
+from .fluxtable import FluxTable, integrate_spectrum, window_range
 
 # ---------------------------------------------------------------------------
 # FIXED SETTINGS. These are deliberately not in any config file.
@@ -166,8 +166,8 @@ def prepare(card, site):
 
 
 def flat_range(card, site, particle):
-    """Energy range of a flat-spectrum source: emin..emax (flat), or where
-    the flux file has flux in the theta/phi window (cutoff)."""
+    """Energy range of a flat-spectrum source: emin..emax (flat), or the range of
+    the flux file in the theta/phi window without the flux_tail ends (cutoff)."""
     if card.mode == "flat":
         return card.emin, card.emax
     support = _cutoff_support(card, site, particle)
@@ -182,10 +182,7 @@ def flat_range(card, site, particle):
 def _cutoff_support(card, site, particle):
     table = FluxTable.read(site.flux_file(particle))
     try:
-        if card.is_point:
-            support = spectrum_support(*table.spectrum_at(card.phi[0], card.theta[0]))
-        else:
-            support = table.crop(card.phi, card.theta).energy_support()
+        support = window_range(table, card.phi, card.theta, card.flux_tail)[0]
     except ValueError as e:
         raise CardError("%s: %s" % (particle, e))
     if support is None:
@@ -391,6 +388,9 @@ def summarize(card, site, runs, jobs, rundir):
            if card.log_dir else None,
            "  MC info   : %s" % card.mc_info,
            "  mode      : %s" % card.mode,
+           "  energies  : flux-file range without the %g%% lowest and %g%% highest energy particles "
+           "(flux_tail = %g)" % (100 * card.flux_tail, 100 * card.flux_tail, card.flux_tail)
+           if card.mode == "cutoff" and card.flux_tail > 0 else None,
            "  direction : %s" % card.direction_text(),
            "  geometry  : %s" % card.geometry]
     if card.first_interaction:

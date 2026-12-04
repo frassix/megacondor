@@ -103,7 +103,12 @@ class FluxTable(object):
     def integrate(self):
         """Total flux [#/cm2/s], computed exactly like MFunction3DSpherical::Integrate
         (this is the number cosima uses as the source flux)."""
-        total = 0.0
+        return sum(self.energy_cells())
+
+    def energy_cells(self):
+        """Flux [#/cm2/s] in each energy cell (energy[k]..energy[k+1]), integrated over
+        the angles like MFunction3DSpherical::Integrate. Sums to integrate()."""
+        cells = [0.0] * (len(self.energy) - 1)
         for i in range(len(self.phi) - 1):
             pc = 0.5 * (self.phi[i] + self.phi[i + 1])
             dp = math.radians(self.phi[i + 1] - self.phi[i])
@@ -113,8 +118,8 @@ class FluxTable(object):
                 for k in range(len(self.energy) - 1):
                     ec = 0.5 * (self.energy[k] + self.energy[k + 1])
                     de = self.energy[k + 1] - self.energy[k]
-                    total += dp * dt * de * self.evaluate(pc, tc, ec)
-        return total
+                    cells[k] += dp * dt * de * self.evaluate(pc, tc, ec)
+        return cells
 
     # ------------------------------------------------------------- windows
 
@@ -150,8 +155,38 @@ def spectrum_support(energy, flux):
 
 def integrate_spectrum(energy, flux):
     """Trapezoidal integral (exact for a linearly interpolated spectrum)."""
-    return sum(0.5 * (flux[k] + flux[k + 1]) * (energy[k + 1] - energy[k])
-               for k in range(len(energy) - 1))
+    return sum(spectrum_cells(energy, flux))
+
+
+def spectrum_cells(energy, flux):
+    """Flux in each energy cell of a linearly interpolated spectrum."""
+    return [0.5 * (flux[k] + flux[k + 1]) * (energy[k + 1] - energy[k])
+            for k in range(len(energy) - 1)]
+
+
+def flux_range(energy, cells, tail):
+    """Energy range that holds all the particles except a fraction `tail` at each end
+    (the lowest and the highest energies). tail = 0: the range where the flux is non-zero.
+    Inside a cell the cumulative flux is taken as linear in energy."""
+    nonzero = [k for k, c in enumerate(cells) if c > 0]
+    if not nonzero:
+        return None
+    if tail <= 0:
+        return energy[nonzero[0]], energy[nonzero[-1] + 1]
+    total = float(sum(cells))
+    cum = [0.0]
+    for c in cells:
+        cum.append(cum[-1] + c)
+
+    def at(q):
+        target = q * total
+        for k, c in enumerate(cells):
+            if c > 0 and cum[k + 1] >= target:
+                f = min(max((target - cum[k]) / c, 0.0), 1.0)
+                return energy[k] + f * (energy[k + 1] - energy[k])
+        return energy[nonzero[-1] + 1]
+
+    return at(tail), at(1.0 - tail)
 
 
 def _support(axis, nonzero):
@@ -190,3 +225,17 @@ def _sub_axis(axis, window, name):
     tol = _tol(lo, hi)
     inner = [a for a in axis if lo + tol < a < hi - tol]
     return [lo] + inner + [hi]
+
+
+def window_range(table, phi, theta, tail=0.0):
+    """((Emin, Emax), total flux) of a flux table in a theta/phi window.
+    One phi and one theta = a single direction (total in #/cm2/s/sr), ranges = the
+    angle-integrated flux in the window (#/cm2/s). The range drops the fraction
+    `tail` of the particles at each end (see flux_range); it is None without flux."""
+    if len(theta) == 1:
+        energy, flux = table.spectrum_at(phi[0], theta[0])
+        cells = spectrum_cells(energy, flux)
+    else:
+        cropped = table.crop(phi, theta)
+        energy, cells = cropped.energy, cropped.energy_cells()
+    return flux_range(energy, cells, tail), sum(cells)

@@ -114,6 +114,23 @@ output_root = /data2/SIU/sim/bkg/output
 log_dir     = logs
 ```
 
+Electrons, positrons and muons over the energies where they actually are (logflat, 50 log bins):
+```ini
+[simulation]
+name        = leptons
+mode        = cutoff
+particles   = electron, positron, muplus, muminus
+triggers    = 500000
+jobs        = 50
+spectrum    = logflat
+binning     = log
+theta       = 0 60
+phi         = 0 360
+output_root = /data2/SIU/sim/bkg/output
+log_dir     = logs
+```
+See the ranges it will use before preparing: `./megacondor info --theta "0 60"` (first column).
+
 ## Card keys
 
 | Key | Values |
@@ -130,5 +147,6 @@ log_dir     = logs
 | `theta`, `phi` | `0` on-axis · one value point source · `min max` range (deg) |
 | `first_interaction` | `any` · `photo` · `compton` · `pair` (photons only) |
 | `combine` | `yes` · `no` (all particles in the same jobs) |
+| `flux_tail` | cutoff: fraction of particles left out at each end of the range (default `0.001`, `0` = whole grid) |
 | `mc_info` | `init-only` · `all` |
 | `output_root`, `log_dir`, `geometry`, `seed` | optional |

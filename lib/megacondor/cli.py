@@ -10,8 +10,8 @@ import sys
 import time
 
 from . import build
-from .card import PARTICLES, REPO, Card, CardError, Site, _angles
-from .fluxtable import FluxTable, integrate_spectrum, spectrum_support
+from .card import FLUX_TAIL, PARTICLES, REPO, Card, CardError, Site, _angles
+from .fluxtable import FluxTable, window_range
 
 DESCRIPTION = """\
 Parallel cosima simulations on HTCondor.
@@ -40,6 +40,8 @@ def main(argv=None):
     s = sub.add_parser("info", help="show particles and flux file ranges")
     s.add_argument("--theta", default="0 180", help="one value or 'min max' (deg)")
     s.add_argument("--phi", default=None, help="one value or 'min max' (deg)")
+    s.add_argument("--tail", type=float, default=FLUX_TAIL,
+                   help="fraction of the particles left out at each end (card key flux_tail)")
 
     s = sub.add_parser("prepare", help="build the run directory without submitting")
     s.add_argument("card")
@@ -94,8 +96,10 @@ def cmd_info(args, site):
     print("Flux files: %s" % site.flux_pattern.replace(REPO + os.sep, ""))
     print("Window    : theta %s, phi %s deg\n" % (" ".join("%g" % t for t in theta),
                                                    " ".join("%g" % x for x in phi)))
-    print("%-12s %3s   %-28s %s" % ("particle", "id", "energy range [keV]",
-                                    "flux [#/cm2/s/sr]" if point else "flux in window [#/cm2/s]"))
+    print("Range     : all particles except %g%% at each end (flux_tail = %g)\n"
+          % (100 * args.tail, args.tail))
+    print("%-12s %3s   %-26s %-26s %s" % ("particle", "id", "energy range [keV]", "whole file [keV]",
+                                         "flux [#/cm2/s/sr]" if point else "flux in window [#/cm2/s]"))
     for name in sorted(PARTICLES, key=lambda n: (PARTICLES[n], n)):
         path = site.flux_file(name)
         if not os.path.isfile(path):
@@ -103,17 +107,13 @@ def cmd_info(args, site):
             continue
         table = FluxTable.read(path)
         try:
-            if point:
-                e, f = table.spectrum_at(phi[0], theta[0])
-                support, total = spectrum_support(e, f), integrate_spectrum(e, f)
-            else:
-                cropped = table.crop(phi, theta)
-                support, total = cropped.energy_support(), cropped.integrate()
+            rng, total = window_range(table, phi, theta, args.tail)
+            whole = window_range(table, phi, theta, 0)[0]
         except ValueError as err:
             raise CardError("%s: %s" % (name, err))
-        rng = "%.4g - %.4g" % support if support else "no flux here"
-        print("%-12s %3d   %-28s %.3g" % (name, PARTICLES[name], rng, total))
-    print("\nThe energy range is what 'mode = cutoff' simulates (flat spectrum).")
+        fmt = lambda r: "%.4g - %.4g" % r if r else "no flux here"
+        print("%-12s %3d   %-26s %-26s %.3g" % (name, PARTICLES[name], fmt(rng), fmt(whole), total))
+    print("\nThe first range is what 'mode = cutoff' simulates (flat or logflat spectrum).")
 
 
 def cmd_prepare(args, site):

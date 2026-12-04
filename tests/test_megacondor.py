@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(REPO, "lib"))
 
 from megacondor import build, cli  # noqa: E402
 from megacondor.card import Card, CardError, Site  # noqa: E402
-from megacondor.fluxtable import FluxTable, integrate_spectrum  # noqa: E402
+from megacondor.fluxtable import FluxTable, flux_range, integrate_spectrum, window_range  # noqa: E402
 
 FLUX = os.path.join(REPO, "fluxes", "proton_compair2_cosima.dat")
 
@@ -81,6 +81,32 @@ class TestFluxTable(unittest.TestCase):
         mu = FluxTable.read(os.path.join(REPO, "fluxes", "muminus_compair2_cosima.dat"))
         self.assertIsNone(mu.crop(theta_range=(100, 180)).energy_support())
         self.assertIsNotNone(mu.crop(theta_range=(0, 80)).energy_support())
+
+    def test_energy_cells_sum_to_integral(self):
+        cropped = self.table.crop((0, 360), (0, 60))
+        self.assertAlmostEqual(sum(cropped.energy_cells()), cropped.integrate(),
+                               delta=1e-12 * cropped.integrate())
+
+    def test_flux_range_drops_tails(self):
+        energy = [0, 10, 20, 30, 40]
+        cells = [0, 1, 2, 1]                              # 4 particles in 10..40
+        self.assertEqual(flux_range(energy, cells, 0), (10, 40))
+        self.assertEqual(flux_range(energy, cells, 0.25), (20, 30))
+        self.assertEqual(flux_range(energy, cells, 0.125), (15, 35))
+        self.assertIsNone(flux_range(energy, [0, 0, 0, 0], 0.1))
+
+    def test_window_range_leptons(self):
+        # every charged-particle file has (tiny) flux over the whole grid: only the
+        # tail cut gives a physical range
+        mu = FluxTable.read(os.path.join(REPO, "fluxes", "muplus_compair2_cosima.dat"))
+        whole, total = window_range(mu, (0, 360), (0, 60), 0)
+        cut, total2 = window_range(mu, (0, 360), (0, 60), 0.001)
+        self.assertEqual(total, total2)
+        self.assertAlmostEqual(whole[0], 11.294, places=2)
+        self.assertGreater(cut[0], 1e4)                     # tens of MeV
+        self.assertLess(cut[1], 1e9)
+        point, _ = window_range(mu, (0,), (0,), 0.001)
+        self.assertLess(point[0], point[1])
 
 
 # ------------------------------------------------------------- cosima lint
@@ -298,7 +324,7 @@ class TestPrepare(Sandbox):
             self.prepare(mode="flux", particles="muminus", theta="120 180", phi="0 360")
 
     def test_cutoff_uses_flux_file_range(self):
-        rundir = self.prepare(mode="cutoff", particles="photon neutron pho511", theta="0 90",
+        rundir = self.prepare(mode="cutoff", flux_tail="0", particles="photon neutron pho511", theta="0 90",
                               phi="0 360")
         self.check_run(rundir, 12, 3000)
         text = "".join(read(p) for p in self.sources(rundir))
@@ -340,7 +366,7 @@ class TestBinning(Sandbox):
             self.assertIn("SpaceSim.Triggers         2000", read(path))
 
     def test_log_bins_with_cutoff_and_two_particles(self):
-        rundir = self.prepare(mode="cutoff", particles="photon neutron", jobs="10",
+        rundir = self.prepare(mode="cutoff", flux_tail="0", particles="photon neutron", jobs="10",
                               theta="0 60", phi="0 360", binning="log", spectrum="logflat")
         spectra = [s[0] for s in self.spectra(rundir)]
         self.assertEqual(len(spectra), 20)
@@ -359,7 +385,7 @@ class TestBinning(Sandbox):
         self.assertEqual(spectra[3], [["Linear", "175", "200"], ["Linear", "175", "200"]])
 
     def test_bin_width_one_job_per_bin(self):
-        rundir = self.prepare(mode="cutoff", particles="proton, he4", triggers="1750000",
+        rundir = self.prepare(mode="cutoff", flux_tail="0", particles="proton, he4", triggers="1750000",
                               bin_width="1000", emax="100000", theta="0 180", phi="0 360")
         spectra = self.spectra(rundir)
         self.assertEqual(len(spectra), 200)
@@ -380,15 +406,38 @@ class TestBinning(Sandbox):
 
     def test_job_limit(self):
         with self.assertRaises(CardError) as ctx:
-            self.prepare(mode="cutoff", particles="proton", triggers="1000000", bin_width="1000",
+            self.prepare(mode="cutoff", flux_tail="0", particles="proton", triggers="1000000", bin_width="1000",
                          theta="0 180", phi="0 360")
         self.assertIn("897160", str(ctx.exception))
         self.assertEqual(os.listdir(self.out), [])
 
     def test_cutoff_emin_emax_narrow_the_range(self):
-        rundir = self.prepare(mode="cutoff", particles="photon", emin="1", emax="500",
+        rundir = self.prepare(mode="cutoff", flux_tail="0", particles="photon", emin="1", emax="500",
                               theta="0 90", phi="0 360")
         self.assertEqual(self.spectra(rundir)[0][0], ["Linear", "22.536", "500"])
+
+    def test_cutoff_drops_flux_tails_by_default(self):
+        rundir = self.prepare(mode="cutoff", particles="electron muminus", spectrum="logflat",
+                              theta="0 60", phi="0 360")
+        for spec in self.spectra(rundir):
+            self.assertEqual(spec[0][0], "PowerLaw")
+            lo, hi = float(spec[0][1]), float(spec[0][2])
+            self.assertGreater(lo, 11.3)
+            self.assertLess(hi, 1e9)
+        self.assertIn("flux_tail = 0.001", read(os.path.join(rundir, "summary.txt")))
+
+    def test_flux_tail_checks(self):
+        with self.assertRaises(CardError):
+            Card(self.card(mode="cutoff", particles="proton", flux_tail="0.6"), self.site)
+        with self.assertRaises(CardError):
+            Card(self.card(mode="flat", particles="proton", emin="1", emax="2", flux_tail="0.01"),
+                 self.site)
+
+    def test_info_shows_both_ranges(self):
+        rc, out = self.run_cli("info", "--theta", "0 60")
+        self.assertEqual(rc, 0)
+        self.assertIn("whole file", out)
+        self.assertIn("flux_tail = 0.001", out)
 
     def test_log_dir(self):
         logs = os.path.join(self.tmp, "repologs")
@@ -410,7 +459,7 @@ class TestBinning(Sandbox):
         self.assertIn("StoreSimulationInfoIonization  true", text)
 
     def test_describe_job(self):
-        rundir = self.prepare(name="d1", mode="cutoff", particles="proton he4", jobs="50",
+        rundir = self.prepare(name="d1", mode="cutoff", flux_tail="0", particles="proton he4", jobs="50",
                               theta="0 60", phi="0 360", binning="log", spectrum="logflat")
         src = dict((os.path.basename(p), p) for p in self.sources(rundir))
         self.assertEqual(cli.describe_job(src["proton_0001.source"]), ("proton", "11.3-16.2 keV", "logflat"))
