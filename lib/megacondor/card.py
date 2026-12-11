@@ -41,6 +41,10 @@ def _read_ini(path):
     parser = configparser.ConfigParser(inline_comment_prefixes=("#", ";"))
     try:
         parser.read(path)
+    except (configparser.DuplicateSectionError, configparser.DuplicateOptionError) as e:
+        raise CardError("%s: %s\nThe card must have one [simulation] section with each key once: "
+                        "if you pasted a card below the template, delete the template part."
+                        % (path, e))
     except configparser.Error as e:
         raise CardError("%s: %s" % (path, e))
     return parser
@@ -77,7 +81,7 @@ class Site(object):
 CARD_KEYS = {
     "name", "mode", "particles", "triggers", "jobs", "emin", "emax", "theta", "phi",
     "first_interaction", "spectrum", "combine", "geometry", "seed", "output_root", "binning",
-    "bin_width", "log_dir", "mc_info", "flux_tail",
+    "bin_width", "log_dir", "mc_info", "flux_tail", "file_prefix",
 }
 
 FLUX_TAIL = 0.001   # cutoff mode: fraction of the particles left out at each end of the range
@@ -127,6 +131,10 @@ class Card(object):
         log_dir = get("log_dir")   # relative paths are relative to the repository
         self.log_dir = None if log_dir is None else os.path.join(REPO, os.path.expanduser(log_dir))
         self.seed = _positive_int(get("seed"), "seed") if get("seed") else None
+        self.file_prefix = get("file_prefix", "")   # output files: <prefix><particle>_0001...
+        if not re.match(r"^[A-Za-z0-9_.+-]*$", self.file_prefix):
+            raise CardError("file_prefix may only contain letters, digits and _ . + - (got %r)"
+                            % self.file_prefix)
 
         # energy
         self.emin = _number(get("emin"), "emin") if get("emin") else None

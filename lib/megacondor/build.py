@@ -332,7 +332,7 @@ def write_sources(card, site, runs, tmp, rundir):
     jobs, bin_rows = [], []
     for run in runs:
         for i, n in enumerate(run.per_job):
-            job = "%s_%04d" % (run.tag, i + 1)
+            job = "%s%s_%04d" % (card.file_prefix, run.tag, i + 1)
             body = ["", "Run %s" % RUN,
                     "%s.FileName         %s" % (RUN, os.path.join(rundir, "sim", job)),
                     "%s.Triggers         %d" % (RUN, n)]

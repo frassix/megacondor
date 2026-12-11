@@ -149,4 +149,5 @@ See the ranges it will use before preparing: `./megacondor info --theta "0 60"` 
 | `combine` | `yes` · `no` (all particles in the same jobs) |
 | `flux_tail` | cutoff: fraction of particles left out at each end of the range (default `0.001`, `0` = whole grid) |
 | `mc_info` | `init-only` · `all` |
+| `file_prefix` | prefix of the output file names (`Wizard_` → `Wizard_proton_0001...`) |
 | `output_root`, `log_dir`, `geometry`, `seed` | optional |

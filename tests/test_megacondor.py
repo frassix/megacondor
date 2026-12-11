@@ -426,6 +426,26 @@ class TestBinning(Sandbox):
             self.assertLess(hi, 1e9)
         self.assertIn("flux_tail = 0.001", read(os.path.join(rundir, "summary.txt")))
 
+    def test_file_prefix(self):
+        rundir = self.prepare(mode="flat", particles="proton", emin="1", emax="2", file_prefix="Wizard_")
+        self.assertEqual(sorted(os.listdir(os.path.join(rundir, "sources")))[0], "Wizard_proton_0001.source")
+        self.assertIn("/sim/Wizard_proton_0001\n",
+                      read(os.path.join(rundir, "sources", "Wizard_proton_0001.source")))
+        with self.assertRaises(CardError):
+            Card(self.card(mode="flat", particles="proton", emin="1", emax="2", file_prefix="a/b"),
+                 self.site)
+
+    def test_wizard_cards_prepare(self):
+        for name in ("proton_flux", "electron_flux", "proton_flat", "electron_flat"):
+            text = read(os.path.join(REPO, "sims", "wizard", name + ".ini"))
+            card = self.card(**dict(
+                (k.strip(), v.split("#")[0].strip()) for k, v in
+                (l.split("=", 1) for l in text.splitlines() if "=" in l and not l.startswith("#"))
+                if k.strip() not in ("output_root", "log_dir")))
+            rundir, _ = build.prepare(Card(card, self.site), self.site)
+            for src in self.sources(rundir):
+                lint_source(self, src)
+
     def test_flux_tail_checks(self):
         with self.assertRaises(CardError):
             Card(self.card(mode="cutoff", particles="proton", flux_tail="0.6"), self.site)
