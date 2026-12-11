@@ -49,6 +49,7 @@ One `[simulation]` section. Templates with comments are in `templates/`.
 | `output_root`       | where the run directory goes                                           | site.ini        |
 | `log_dir`           | put the run's condor log in `<log_dir>/<name>.condor.log` (relative = inside the repo) | in the run dir |
 | `flux_tail`         | cutoff: fraction of the particles left out at each end of the range    | `0.001`         |
+| `file_prefix`       | prefix of the output files: `Wizard_` gives `sim/Wizard_proton_0001...` |                 |
 | `mc_info`           | `init-only` (initial particle + interactions summary) or `all` (full MC truth, much bigger files) | `init-only` |
 | `first_interaction` | photons only: `any`, `photo`, `compton`, `pair`                        | `any`           |
 | `combine`           | `yes`: all particles in one simulation, at their real relative rates   | flux: `yes`, else `no` |
