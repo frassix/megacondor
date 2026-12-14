@@ -113,7 +113,7 @@ class TestFluxTable(unittest.TestCase):
 
 GLOBAL = {"Version", "Geometry", "PhysicsListEM", "PhysicsListHD", "StoreCalibrated",
           "StoreSimulationInfo", "StoreSimulationInfoIonization", "DiscretizeHits",
-          "PreTriggerMode", "SelectInteractionProcess", "Run"}
+          "PreTriggerMode", "ForceFirstInteraction", "Run"}
 
 
 def lint_source(test, path):
@@ -292,7 +292,7 @@ class TestPrepare(Sandbox):
         self.check_run(rundir, 4, 1003)
         text = read(self.sources(rundir)[0])
         self.assertIn("FarFieldPointSource 0 0", text)
-        self.assertIn("SelectInteractionProcess COMP", text)
+        self.assertIn("ForceFirstInteraction COMP", text)
 
     def test_flat_two_particles_separate_and_logflat(self):
         rundir = self.prepare(mode="flat", particles="photon, proton", emin="100", emax="1e6",

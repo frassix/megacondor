@@ -86,8 +86,8 @@ Paths that may change: the MEGAlib setup script, `HOME` for the jobs, the defaul
 (it must be on a disk the workers can see), the flux files, and the keyword for `first_interaction`.
 
 `first_interaction` only works with the patched MEGAlib (`set_first_interaction`). It writes the line
-`SelectInteractionProcess <PHOT|COMP|PAIR>` into the source file. cosima silently ignores keywords it does not
-know, so check that this matches the patched build.
+`ForceFirstInteraction <PHOT|COMP|PAIR>` into the source file (keyword of the patched build). A cosima without
+the patch silently ignores it and simulates every interaction.
 
 ## What a run looks like
 
