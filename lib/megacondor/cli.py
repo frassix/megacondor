@@ -128,7 +128,7 @@ def cmd_prepare(args, site):
 def cmd_submit(args, site):
     if os.path.isfile(args.target) and args.target.endswith(".ini"):
         card = Card(args.target, site)
-        rundir = os.path.abspath(os.path.join(card.output_root, card.name))
+        rundir = prepared_dir(card, site) or build.work_dir(card, site)
         if os.path.isfile(os.path.join(rundir, "jobs.list")):
             # already prepared: submit it, if it was prepared from this same card
             with open(card.path) as a, open(os.path.join(rundir, "card.ini")) as b:
@@ -153,7 +153,9 @@ def cmd_status(args, site):
     jobs = read_jobs(rundir)
     st = job_states(rundir, jobs)
 
-    print("Run %s  (%s)" % (os.path.basename(rundir), rundir))
+    print("Run %s" % os.path.basename(rundir))
+    print("  output    : %s" % build.output_dir_of(rundir))
+    print("  run files : %s" % rundir)
     if not os.path.exists(os.path.join(rundir, "submitted")):
         print("  not submitted yet:  ./megacondor submit %s" % rundir)
 
@@ -334,9 +336,9 @@ def cmd_resubmit(args, site):
         return
 
     # Keep partial outputs out of the way (cosima would otherwise write .inc2 files next to them).
-    simdir = os.path.join(rundir, "sim")
-    stash = os.path.join(simdir, "incomplete")
-    for f in sorted(os.listdir(simdir)):
+    simdir = build.output_dir_of(rundir)
+    stash = os.path.join(rundir, "incomplete")
+    for f in sorted(os.listdir(simdir) if os.path.isdir(simdir) else []):
         if f.split(".")[0] in todo:
             if not os.path.isdir(stash):
                 os.mkdir(stash)
@@ -372,16 +374,26 @@ COMMANDS = {"new": cmd_new, "info": cmd_info, "prepare": cmd_prepare, "submit": 
 
 # ----------------------------------------------------------------- helpers
 
+def prepared_dir(card, site):
+    """Run directory of an already prepared card: <work_root>/<name>, or (runs made
+    before work_root existed) <output_root>/<name>. None if not prepared."""
+    for path in (build.work_dir(card, site), build.output_dir(card)):
+        if os.path.isfile(os.path.join(path, "jobs.list")):
+            return path
+    return None
+
+
 def resolve_run(target, site):
     if os.path.isfile(target) and target.endswith(".ini"):
         card = Card(target, site)
-        path = os.path.join(card.output_root, card.name)
+        path = prepared_dir(card, site) or build.work_dir(card, site)
     elif os.path.isdir(target):
         path = target
     else:
-        path = os.path.join(site.output_root, target)
-        if not os.path.isfile(os.path.join(path, "jobs.list")):
-            path = known_runs().get(target, path)
+        path = known_runs().get(target, os.path.join(site.work_root, target))
+        for alt in (os.path.join(site.work_root, target), os.path.join(site.output_root, target)):
+            if not os.path.isfile(os.path.join(path, "jobs.list")):
+                path = alt
     path = os.path.abspath(path)
     if not os.path.isfile(os.path.join(path, "jobs.list")):
         names = sorted(known_runs())

@@ -32,7 +32,8 @@ name, which is the `name = ...` line inside the card (not the file name).
    ```bash
    watch -n 60 ./megacondor status sims/my_run.ini
    ```
-6. Results: `<output_root>/<name>/sim/*.sim.gz`. For binned runs, `bins.txt` says which file is which energy bin.
+6. Results: `<output_root>/<name>/*.sim.gz`, nothing else in that folder. The run's own files (sources, job list,
+   summary, `bins.txt` for binned runs) are in `<work_root>/<name>/` (`work_root` is in `config/site.ini`).
 
 To change anything after `prepare`: edit the card, give it a new `name`, and start again from step 3.
 
@@ -40,7 +41,7 @@ To change anything after `prepare`: edit the card, give it a new `name`, and sta
 
 | `status` says | Do                                                                                   |
 |---------------|--------------------------------------------------------------------------------------|
-| `failed`      | read `<output_root>/<name>/sources/<job>.failed`, fix the cause, then `./megacondor resubmit sims/my_run.ini` |
+| `failed`      | read `<work_root>/<name>/sources/<job>.failed`, fix the cause, then `./megacondor resubmit sims/my_run.ini` |
 | `stopped`     | `./megacondor resubmit sims/my_run.ini`                                              |
 | `held`        | `condor_q -hold` to see why, then remove them and resubmit (below)                    |
 
@@ -145,7 +146,7 @@ See the ranges it will use before preparing: `./megacondor info --theta "0 60"` 
 | `binning` | `none` · `linear` · `log` (one energy bin per job) |
 | `bin_width` | keV, linear bins of that width (then no `jobs`) |
 | `theta`, `phi` | `0` on-axis · one value point source · `min max` range (deg) |
-| `first_interaction` | `any` · `photo` · `compton` · `pair` (photons only) |
+| `first_interaction` | `any` · `photo` · `compton` · `pair` · `rayleigh` (photons only; forces the first interaction of the primary, see README) |
 | `combine` | `yes` · `no` (all particles in the same jobs) |
 | `flux_tail` | cutoff: fraction of particles left out at each end of the range (default `0.001`, `0` = whole grid) |
 | `mc_info` | `init-only` · `all` |

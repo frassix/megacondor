@@ -113,7 +113,7 @@ class TestFluxTable(unittest.TestCase):
 
 GLOBAL = {"Version", "Geometry", "PhysicsListEM", "PhysicsListHD", "StoreCalibrated",
           "StoreSimulationInfo", "StoreSimulationInfoIonization", "DiscretizeHits",
-          "PreTriggerMode", "ForceFirstInteraction", "Run"}
+          "PreTriggerMode", "Run"}
 
 
 def lint_source(test, path):
@@ -143,6 +143,10 @@ def lint_source(test, path):
     for name in sources:
         s = seen[name]
         test.assertEqual(len(s["ParticleType"]), 3)
+        if "ForceFirstInteraction" in s:     # patched cosima: gamma sources only, 3 tokens
+            test.assertEqual(len(s["ForceFirstInteraction"]), 3)
+            test.assertIn(s["ForceFirstInteraction"][2], ("COMP", "PHOT", "PAIR", "RAYL", "NONE"))
+            test.assertEqual(s["ParticleType"][2], "1")
         beam, spec = s["Beam"], s["Spectrum"]
         kind = beam[2]
         if kind == "FarFieldPointSource":
@@ -180,6 +184,9 @@ class Sandbox(unittest.TestCase):
         self.site_path = os.path.join(self.tmp, "site.ini")
         with open(os.path.join(REPO, "config", "site.ini")) as f:
             text = f.read().replace("output_root = /data2/SIU/sim", "output_root = %s" % self.out)
+        self.work = os.path.join(self.tmp, "work")
+        text = text.replace("work_root   = /data2/SIU/sim/.megacondor", "work_root   = %s" % self.work)
+        assert self.work in text and self.out in text
         with open(self.site_path, "w") as f:
             f.write(text)
         self.site = Site(self.site_path)
@@ -244,7 +251,7 @@ class TestCards(Sandbox):
         self.bad("only works for photons", mode="flat", particles="photon, proton",
                  emin="1", emax="2", first_interaction="compton")
         self.bad("first_interaction must be", mode="flat", particles="photon",
-                 emin="1", emax="2", first_interaction="rayleigh")
+                 emin="1", emax="2", first_interaction="brems")
         self.bad("no flux file", mode="flux", particles="antiproton")
         self.bad("give a single phi", mode="flat", particles="photon", emin="1", emax="2",
                  theta="30", phi="0 360")
@@ -292,7 +299,10 @@ class TestPrepare(Sandbox):
         self.check_run(rundir, 4, 1003)
         text = read(self.sources(rundir)[0])
         self.assertIn("FarFieldPointSource 0 0", text)
-        self.assertIn("ForceFirstInteraction COMP", text)
+        self.assertIn(["Photon.ForceFirstInteraction", "COMP"], [l.split() for l in text.splitlines()])
+        self.assertNotIn("\nForceFirstInteraction", text)
+        for path in self.sources(rundir):
+            lint_source(self, path)
 
     def test_flat_two_particles_separate_and_logflat(self):
         rundir = self.prepare(mode="flat", particles="photon, proton", emin="100", emax="1e6",
@@ -429,7 +439,7 @@ class TestBinning(Sandbox):
     def test_file_prefix(self):
         rundir = self.prepare(mode="flat", particles="proton", emin="1", emax="2", file_prefix="Wizard_")
         self.assertEqual(sorted(os.listdir(os.path.join(rundir, "sources")))[0], "Wizard_proton_0001.source")
-        self.assertIn("/sim/Wizard_proton_0001\n",
+        self.assertIn("/out/t/Wizard_proton_0001\n",
                       read(os.path.join(rundir, "sources", "Wizard_proton_0001.source")))
         with self.assertRaises(CardError):
             Card(self.card(mode="flat", particles="proton", emin="1", emax="2", file_prefix="a/b"),
@@ -568,7 +578,10 @@ class TestWorkflow(Sandbox):
                                                    emin="1", emax="2", jobs="5"))
         self.assertEqual(rc, 0, out)
         self.assertIn("5 job(s) submitted", out)
-        rundir = os.path.join(self.out, "wf")
+        rundir = os.path.join(self.work, "wf")
+        simdir = os.path.join(self.out, "wf")
+        self.assertEqual(os.listdir(simdir), [], "the output directory holds only .sim files")
+        self.assertEqual(read(os.path.join(rundir, "output_dir")).strip(), simdir)
 
         rc, out = self.run_cli("submit", rundir)
         self.assertEqual(rc, 1)
@@ -580,7 +593,7 @@ class TestWorkflow(Sandbox):
             open(p[:-7] + ".done", "w").close()
         with open(src[3][:-7] + ".failed", "w") as f:
             f.write("cosima exited with code 255\nhost: node-1\n--- last lines ---\nboom\n")
-        open(os.path.join(rundir, "sim", "photon_0004.inc1.id1.sim.gz"), "w").close()
+        open(os.path.join(simdir, "photon_0004.inc1.id1.sim.gz"), "w").close()
         with open(src[4][:-7] + ".progress", "w") as f:
             f.write("150 200\n")
         self.queue(("2", src[4]))
@@ -602,8 +615,9 @@ class TestWorkflow(Sandbox):
         rc, out = self.run_cli("resubmit", "wf")
         self.assertEqual(rc, 0, out)
         self.assertIn("1 job(s) submitted", out)
-        self.assertTrue(os.path.exists(os.path.join(rundir, "sim", "incomplete",
+        self.assertTrue(os.path.exists(os.path.join(rundir, "incomplete",
                                                     "photon_0004.inc1.id1.sim.gz")))
+        self.assertEqual(os.listdir(simdir), [])
         self.assertIn("jobs.resubmit1.list", read(os.path.join(rundir, "jobs.resubmit1.submit")))
 
         # job 4 now waits in the queue, job 5 was removed with condor_rm
@@ -616,6 +630,34 @@ class TestWorkflow(Sandbox):
         self.assertEqual(rc, 0, out)
         lines = read(os.path.join(rundir, "jobs.resubmit2.list")).split("\n")
         self.assertEqual([l.split()[0] for l in lines if l], ["photon_0005"])
+
+    def test_runs_in_the_old_layout_still_work(self):
+        # runs prepared before work_root: everything in <output_root>/<name>, outputs in sim/
+        card = self.card(name="old", mode="flat", particles="photon", emin="1", emax="2", jobs="2")
+        self.run_cli("submit", card)
+        old = os.path.join(self.out, "old")
+        os.rmdir(old)
+        shutil.move(os.path.join(self.work, "old"), old)
+        os.remove(os.path.join(old, "output_dir"))
+        jl = os.path.join(old, "jobs.list")
+        text = read(jl).replace(os.path.join(self.work, "old"), old)
+        with open(jl, "w") as f:
+            f.write(text)
+        os.mkdir(os.path.join(old, "sim"))
+        with open(cli.RUNS_FILE, "w") as f:
+            f.write("old %s\n" % old)
+        open(os.path.join(old, "sources", "photon_0001.done"), "w").close()
+        open(os.path.join(old, "sim", "photon_0002.inc1.id1.sim.gz"), "w").close()
+        for target in ("old", card, old):
+            rc, out = self.run_cli("status", target)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("output    : %s" % os.path.join(old, "sim"), out)
+            self.assertIn("1 done", out)
+        rc, out = self.run_cli("submit", card)
+        self.assertIn("already submitted", out)
+        rc, out = self.run_cli("resubmit", "old")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(os.path.exists(os.path.join(old, "incomplete", "photon_0002.inc1.id1.sim.gz")))
 
     def test_resubmit_without_condor_q_needs_force(self):
         self.run_cli("submit", self.card(name="nq", mode="flat", particles="photon",
