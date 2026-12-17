@@ -65,11 +65,13 @@ class Site(object):
             self.physics_hd = ini.get("cosima", "physics_hd")
             self.output_root = ini.get("paths", "output_root")
             flux_pattern = ini.get("paths", "flux_files")
-            self.fi_line = ini.get("first_interaction", "line")
+            self.fi_keyword = ini.get("first_interaction", "keyword")
+            self.work_root = (ini.get("paths", "work_root") if ini.has_option("paths", "work_root")
+                              else os.path.join(self.output_root, ".megacondor"))
         except configparser.Error as e:
             raise CardError("%s: %s" % (path, e))
         self.flux_pattern = flux_pattern if os.path.isabs(flux_pattern) else os.path.join(REPO, flux_pattern)
-        self.fi_values = dict((k, v) for k, v in ini.items("first_interaction") if k != "line")
+        self.fi_values = dict((k, v) for k, v in ini.items("first_interaction") if k not in ("keyword", "line"))
         self.path = path
 
     def flux_file(self, particle):

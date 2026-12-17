@@ -46,12 +46,12 @@ One `[simulation]` section. Templates with comments are in `templates/`.
 | `spectrum`          | `flat` or `logflat` (equal counts per decade), flat and cutoff modes   | `flat`          |
 | `binning`           | `none`, `linear` or `log`: one energy bin per job (flat and cutoff modes) | `none`       |
 | `bin_width`         | linear bins of this width in keV, one job per bin (replaces `jobs`)    |                 |
-| `output_root`       | where the run directory goes                                           | site.ini        |
-| `log_dir`           | put the run's condor log in `<log_dir>/<name>.condor.log` (relative = inside the repo) | in the run dir |
+| `output_root`       | the .sim.gz files go to `<output_root>/<name>/`                        | site.ini        |
+| `log_dir`           | put the run's condor log in `<log_dir>/<name>.condor.log` (relative = inside the repo) | in the run files |
 | `flux_tail`         | cutoff: fraction of the particles left out at each end of the range    | `0.001`         |
-| `file_prefix`       | prefix of the output files: `Wizard_` gives `sim/Wizard_proton_0001...` |                 |
+| `file_prefix`       | prefix of the output files: `Wizard_` gives `Wizard_proton_0001...`     |                 |
 | `mc_info`           | `init-only` (initial particle + interactions summary) or `all` (full MC truth, much bigger files) | `init-only` |
-| `first_interaction` | photons only: `any`, `photo`, `compton`, `pair`                        | `any`           |
+| `first_interaction` | photons only: `any`, `photo`, `compton`, `pair`, `rayleigh` (forced, see below) | `any` |
 | `combine`           | `yes`: all particles in one simulation, at their real relative rates   | flux: `yes`, else `no` |
 | `geometry`          | another `.geo.setup`                                                   | ComPair (site.ini) |
 | `seed`              | first seed (each job gets `seed + n`)                                  | random          |
@@ -62,7 +62,7 @@ relative rates from the `.dat` files.
 
 **Energy bins.** With `binning = linear` (or `log`) the energy range is split into `jobs` contiguous bins
 and each job simulates one bin, with `triggers / jobs` triggers. Example: `emin = 100`, `emax = 1000`,
-`jobs = 50` gives 100-118, 118-136, ..., 982-1000 keV. `bins.txt` in the run directory maps each job
+`jobs = 50` gives 100-118, 118-136, ..., 982-1000 keV. `bins.txt` in the run files maps each job
 (and so each output file) to its bin. With `binning = log` the bins have equal width in log(E).
 With `bin_width = 1000` you get 1 MeV bins with edges on whole MeV and one job per bin.
 A run may not have more than 10000 jobs (see `sims/hadrons.ini` for a worked example).
@@ -83,30 +83,47 @@ These are set in `lib/megacondor/build.py` under `FIXED SETTINGS`.
 ## Site settings: `config/site.ini`
 
 Paths that may change: the MEGAlib setup script, `HOME` for the jobs, the default geometry, the output root
-(it must be on a disk the workers can see), the flux files, and the keyword for `first_interaction`.
+and the work root (both on a disk the workers can see), the flux files, and the keyword for `first_interaction`.
 
-`first_interaction` only works with the patched MEGAlib (`set_first_interaction`). It writes the line
-`ForceFirstInteraction <PHOT|COMP|PAIR>` into the source file (keyword of the patched build). A cosima without
-the patch silently ignores it and simulates every interaction.
+## Forced first interaction
+
+`first_interaction` needs the patched MEGAlib (`frassix/set_first_interaction`, see its `CosimaUpdates.md`).
+It adds to the photon source the line `Photon.ForceFirstInteraction <COMP|PHOT|PAIR|RAYL>`.
+
+* Only the **first interaction of the primary photon** is forced, at a physically correct position. Everything
+  after it is analog: the scattered photon, the electrons, the secondaries interact normally, so a `compton`
+  file still contains PHOT, BREM, ... lines. Check the first `IA` after `IA INIT`, or the `CC ForcedFirstInteraction`
+  line of each event.
+* No event is discarded. Every event has `CC ForcedFirstInteraction <id> <type> <OK|FAILED> <weight>`, where the weight
+  is the probability that this photon's first interaction would have been of that type. With far-field sources
+  (different paths for every photon) the events must be weighted. `FAILED` (weight 0) means the forced process was
+  impossible on the whole path, e.g. PAIR below 1.022 MeV.
 
 ## What a run looks like
 
+The output directory holds only the simulations; everything else is kept apart, under `work_root`
+(`config/site.ini`, by default `/data2/SIU/sim/.megacondor`):
+
 ```
-<output_root>/<name>/
+<output_root>/<name>/       <job>.inc1.id1.sim.gz   (nothing else)
+
+<work_root>/<name>/
 ├── card.ini          the card used (for the record)
 ├── summary.txt       what was generated
 ├── jobs.submit       HTCondor submit file
 ├── jobs.list         job name, source file, seed
+├── output_dir        where the .sim.gz files go
 ├── inputs/           flux tables / spectra cut to your window (flux mode)
 ├── sources/          one .source per job, plus .progress / .done / .failed markers
-├── sim/              <job>.inc1.id1.sim.gz
+├── incomplete/       partial outputs of resubmitted jobs
 └── condor.log        the one HTCondor log of the run (or <log_dir>/<name>.condor.log)
 ```
 
 There are no per-job log files. A job that fails writes the reason, the host and the last
 40 lines of cosima's output into `sources/<job>.failed`; a job that succeeds leaves only `<job>.done`.
 
-An existing run directory is never overwritten: change `name` for a new run.
+A run is never overwritten: change `name` for a new run. Runs prepared before `work_root` existed
+(everything in `<output_root>/<name>/`, outputs in `sim/`) keep working with `status` and `resubmit`.
 
 ## Commands
 
@@ -127,7 +144,7 @@ An existing run directory is never overwritten: change `name` for a new run.
 | Symptom                                   | Look at / do                                                         |
 |-------------------------------------------|----------------------------------------------------------------------|
 | jobs stay idle                            | `condor_q -better-analyze <cluster>`                                 |
-| `status` shows failed jobs                | the reason is printed; cosima's last lines are in `sources/<job>.failed` |
+| `status` shows failed jobs                | the reason is printed; cosima's last lines are in `<work_root>/<name>/sources/<job>.failed` |
 | `status` shows stopped jobs               | removed or killed by the cluster (often memory): `./megacondor resubmit <run>` |
 | `status` shows held jobs                  | `condor_q -hold` says why; `condor_rm` them, then resubmit           |
 | `cosima not found`                        | `[megalib] setup` in `config/site.ini`                               |
